@@ -1,1 +1,6 @@
 .worktrees/
+.tmp/
+.uv-cache/
+.venv/
+__pycache__/
+*.pyc

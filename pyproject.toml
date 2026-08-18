@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "policy-pipeline"
+version = "0.1.0"
+description = "Verified policy content data pipeline for Instagram"
+requires-python = ">=3.13"
+dependencies = [
+  "alembic>=1.16,<2",
+  "pydantic>=2.11,<3",
+  "sqlalchemy>=2.0,<3",
+  "typer>=0.16,<1",
+]
+
+[project.scripts]
+policy-pipeline = "policy_pipeline.cli:app"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.4,<9",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/policy_pipeline"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config"]
