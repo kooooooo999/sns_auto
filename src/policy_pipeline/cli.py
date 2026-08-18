@@ -117,11 +117,11 @@ def _demo_fact_draft(
         values={
             "benefit.amount_per_month": DirectFactValue(
                 value=500_000,
-                evidence_chunk_ids=(chunk_ids[0],),
+                evidence_mention_ids=(f"{chunk_ids[0]}:n0001",),
             ),
             "benefit.duration_months": DirectFactValue(
                 value=6,
-                evidence_chunk_ids=(chunk_ids[1],),
+                evidence_mention_ids=(f"{chunk_ids[1]}:n0001",),
             ),
             "benefit.amount_max": DerivedFactValue(
                 value=3_000_000,

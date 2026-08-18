@@ -20,6 +20,10 @@ class ImmutableRecordConflict(ValueError):
     """An immutable identity was reused for different content."""
 
 
+class ChunkDocumentMismatch(ValueError):
+    """A chunk was submitted under a document it does not belong to."""
+
+
 class SourceSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict
 
 from policy_pipeline.domain.source import SourceChunk, SourceSnapshot
+from policy_pipeline.normalization.korean_numbers import NumberMention, number_mentions
 from policy_pipeline.storage.source_reader import SourceReader
 
 
@@ -13,6 +14,7 @@ class SourceView(BaseModel):
     normalized_document_id: str
     normalizer_version: str
     chunks: tuple[SourceChunk, ...]
+    mentions: tuple[NumberMention, ...]
 
 
 class GetSourceHandler:
@@ -30,4 +32,9 @@ class GetSourceHandler:
             normalized_document_id=document.normalized_document_id,
             normalizer_version=document.normalizer_version,
             chunks=tuple(chunks),
+            mentions=tuple(
+                mention
+                for chunk in chunks
+                for mention in number_mentions(chunk)
+            ),
         )

@@ -1,6 +1,8 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from policy_pipeline.domain.source import SourceSnapshot
 from policy_pipeline.normalization.chunker import PolicyChunker
 
@@ -101,3 +103,31 @@ def test_consecutive_headings_do_not_consume_each_other_as_paragraphs():
         ("heading_paragraph", "# 개요"),
         ("heading_paragraph", "## 지원 대상\n신청 조건 본문"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("following_line", "following_kind"),
+    [
+        ("- 월 50만 원 지원", "list_item"),
+        ("지원 대상 | 만 19세", "table_row"),
+    ],
+)
+def test_heading_does_not_consume_structured_following_line(
+    following_line,
+    following_kind,
+):
+    snapshot = make_snapshot(f"# 2026년 청년 지원 사업\n{following_line}")
+
+    result = PolicyChunker().chunk(snapshot, "ko-policy-normalizer-v1")
+
+    assert [(chunk.kind, chunk.text) for chunk in result.chunks] == [
+        ("heading_paragraph", "# 2026년 청년 지원 사업"),
+        (following_kind, following_line),
+    ]
+
+
+def test_whitespace_only_source_is_rejected_before_persistence():
+    snapshot = make_snapshot(" \n\t ")
+
+    with pytest.raises(ValueError, match="no semantic content"):
+        PolicyChunker().chunk(snapshot, "ko-policy-normalizer-v1")

@@ -16,6 +16,8 @@ from policy_pipeline.domain.source import SourceChunk
 DOCUMENT_ID = "ndoc_src_001_v1"
 AMOUNT_CHUNK_ID = "raw:v1:s0001"
 DURATION_CHUNK_ID = "raw:v1:s0002"
+AMOUNT_MENTION_ID = f"{AMOUNT_CHUNK_ID}:n0001"
+DURATION_MENTION_ID = f"{DURATION_CHUNK_ID}:n0001"
 
 
 def make_chunk(chunk_id: str, text: str, start_offset: int = 0) -> SourceChunk:
@@ -43,11 +45,11 @@ def monthly_support_draft(
         values={
             "benefit.amount_per_month": DirectFactValue(
                 value=monthly,
-                evidence_chunk_ids=(AMOUNT_CHUNK_ID,),
+                evidence_mention_ids=(AMOUNT_MENTION_ID,),
             ),
             "benefit.duration_months": DirectFactValue(
                 value=months,
-                evidence_chunk_ids=(DURATION_CHUNK_ID,),
+                evidence_mention_ids=(DURATION_MENTION_ID,),
             ),
             "benefit.amount_max": DerivedFactValue(
                 value=total,
@@ -88,6 +90,7 @@ def test_allowlisted_formula_recomputes_derived_total():
     assert result.values["benefit.amount_max"].value == 3_000_000
     assert result.verification_status == "verified"
     assert result.evidence[0].chunk_ids == (AMOUNT_CHUNK_ID,)
+    assert result.evidence[0].mention_ids == (AMOUNT_MENTION_ID,)
 
 
 def test_unknown_formula_is_rejected_without_execution():
@@ -126,7 +129,10 @@ def test_verification_canonicalizes_evidence_chunk_order():
         values={
             "benefit.amount": DirectFactValue(
                 value=500_000,
-                evidence_chunk_ids=(second_chunk_id, first_chunk_id),
+                evidence_mention_ids=(
+                    f"{second_chunk_id}:n0001",
+                    f"{first_chunk_id}:n0001",
+                ),
             )
         },
     )
@@ -135,7 +141,10 @@ def test_verification_canonicalizes_evidence_chunk_order():
             "values": {
                 "benefit.amount": DirectFactValue(
                     value=500_000,
-                    evidence_chunk_ids=(first_chunk_id, second_chunk_id),
+                    evidence_mention_ids=(
+                        f"{first_chunk_id}:n0001",
+                        f"{second_chunk_id}:n0001",
+                    ),
                 )
             }
         }
@@ -170,7 +179,7 @@ def test_derived_value_cannot_be_used_as_formula_input():
     )
     duration = DirectFactValue(
         value=6,
-        evidence_chunk_ids=(DURATION_CHUNK_ID,),
+        evidence_mention_ids=(DURATION_MENTION_ID,),
     )
 
     with pytest.raises(FormulaInputMismatch):
@@ -182,3 +191,39 @@ def test_derived_value_cannot_be_used_as_formula_input():
                 "benefit.duration_months": duration,
             },
         )
+
+
+def test_year_mention_cannot_verify_a_duration_field():
+    chunk = make_chunk(AMOUNT_CHUNK_ID, "# 2026년 청년 지원 사업")
+    draft = FactDraft(
+        fact_id="fact_wrong_dimension",
+        normalized_document_id=DOCUMENT_ID,
+        policy_name="청년 지원",
+        values={
+            "benefit.duration_months": DirectFactValue(
+                value=2026,
+                evidence_mention_ids=(AMOUNT_MENTION_ID,),
+            )
+        },
+    )
+
+    with pytest.raises(DirectEvidenceMismatch):
+        FactVerifier().verify(draft, {chunk.chunk_id: chunk})
+
+
+def test_total_currency_mention_cannot_verify_monthly_amount():
+    chunk = make_chunk(AMOUNT_CHUNK_ID, "월 50만 원, 총 300만 원")
+    draft = FactDraft(
+        fact_id="fact_wrong_amount_role",
+        normalized_document_id=DOCUMENT_ID,
+        policy_name="청년 지원",
+        values={
+            "benefit.amount_per_month": DirectFactValue(
+                value=3_000_000,
+                evidence_mention_ids=(f"{AMOUNT_CHUNK_ID}:n0002",),
+            )
+        },
+    )
+
+    with pytest.raises(DirectEvidenceMismatch):
+        FactVerifier().verify(draft, {chunk.chunk_id: chunk})

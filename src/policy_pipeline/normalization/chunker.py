@@ -35,6 +35,10 @@ class _SemanticUnit:
     page: int | None = None
 
 
+class EmptyNormalizedSource(ValueError):
+    """A fetched page contains no usable evidence after normalization."""
+
+
 class PolicyChunker:
     """Turn one immutable source snapshot into reproducible evidence chunks."""
 
@@ -44,6 +48,8 @@ class PolicyChunker:
         normalizer_version: str,
     ) -> ChunkingResult:
         units = _semantic_units(snapshot.body_text)
+        if not units:
+            raise EmptyNormalizedSource("source has no semantic content")
         normalized_body = "\n".join(unit.text for unit in units)
         document_id = _document_id(snapshot.source_id, normalizer_version)
         counters: dict[ChunkKind, int] = defaultdict(int)
@@ -101,9 +107,11 @@ def _semantic_units(body_text: str) -> list[_SemanticUnit]:
     index = 0
     while index < len(lines):
         line = lines[index]
-        if line.startswith("#"):
+        kind = _line_kind(line)
+        if kind == "heading_paragraph":
             next_is_paragraph = (
-                index + 1 < len(lines) and not lines[index + 1].startswith("#")
+                index + 1 < len(lines)
+                and _line_kind(lines[index + 1]) == "sentence"
             )
             if next_is_paragraph:
                 units.append(
@@ -117,16 +125,24 @@ def _semantic_units(body_text: str) -> list[_SemanticUnit]:
                 units.append(_SemanticUnit("heading_paragraph", line))
                 index += 1
             continue
-        if _LIST_PATTERN.match(line):
-            units.append(_SemanticUnit("list_item", line))
-        elif "|" in line:
-            units.append(_SemanticUnit("table_row", line))
+        if kind in ("list_item", "table_row"):
+            units.append(_SemanticUnit(kind, line))
         else:
             units.extend(
                 _SemanticUnit("sentence", part) for part in _split_sentences(line)
             )
         index += 1
     return units
+
+
+def _line_kind(line: str) -> ChunkKind:
+    if line.startswith("#"):
+        return "heading_paragraph"
+    if _LIST_PATTERN.match(line):
+        return "list_item"
+    if "|" in line:
+        return "table_row"
+    return "sentence"
 
 
 def _normalize_line(text: str) -> str:

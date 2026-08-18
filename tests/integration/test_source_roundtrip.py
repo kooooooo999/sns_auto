@@ -102,6 +102,9 @@ def test_ingest_command_writes_and_query_returns_a_read_model(db_session):
     assert view is not None
     assert view.normalized_document_id == result.normalized_document_id
     assert tuple(chunk.chunk_id for chunk in view.chunks) == result.chunk_ids
+    assert [(mention.value, mention.dimension) for mention in view.mentions] == [
+        (500_000, "currency")
+    ]
 
 
 def test_retrying_the_same_ingest_command_is_idempotent(db_session):
@@ -156,3 +159,38 @@ def test_latest_document_uses_insert_revision_instead_of_lexical_id(db_session):
 
     assert latest is not None
     assert latest.normalizer_version == "v10"
+
+
+def test_document_rejects_a_chunk_owned_by_another_document(db_session):
+    snapshot = SourceSnapshot(
+        source_id="src_chunk_owner",
+        url="https://example.go.kr/policy/owner",
+        publisher="기관명",
+        source_type="official",
+        body_text="지원금은 50만 원이다.",
+        content_hash="sha256:owner",
+        collected_at=datetime(2026, 8, 18, 9, 0, tzinfo=SEOUL),
+    )
+    document = NormalizedDocument(
+        normalized_document_id="ndoc_owner",
+        source_id=snapshot.source_id,
+        source_content_hash=snapshot.content_hash,
+        normalizer_version="v1",
+        normalized_content_hash="sha256:normalized-owner",
+        normalized_body_text=snapshot.body_text,
+    )
+    foreign_chunk = SourceChunk(
+        chunk_id="ndoc_other:s0001",
+        normalized_document_id="ndoc_other",
+        kind="sentence",
+        text=snapshot.body_text,
+        start_offset=0,
+        end_offset=len(snapshot.body_text),
+    )
+    writer = SourceWriter(db_session)
+    writer.insert_snapshot(snapshot)
+
+    with pytest.raises(ValueError, match="does not belong"):
+        writer.insert_document(document, [foreign_chunk])
+
+    assert SourceReader(db_session).get_document(document.normalized_document_id) is None

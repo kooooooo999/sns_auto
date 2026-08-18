@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from policy_pipeline.domain.source import (
+    ChunkDocumentMismatch,
     ImmutableRecordConflict,
     NormalizedDocument,
     SourceChunk,
@@ -53,6 +54,20 @@ class SourceWriter:
         document: NormalizedDocument,
         chunks: Sequence[SourceChunk],
     ) -> None:
+        foreign_chunk = next(
+            (
+                chunk
+                for chunk in chunks
+                if chunk.normalized_document_id != document.normalized_document_id
+            ),
+            None,
+        )
+        if foreign_chunk is not None:
+            raise ChunkDocumentMismatch(
+                f"chunk {foreign_chunk.chunk_id!r} does not belong to "
+                f"document {document.normalized_document_id!r}"
+            )
+
         existing = self._session.get(
             NormalizedDocumentRow,
             document.normalized_document_id,

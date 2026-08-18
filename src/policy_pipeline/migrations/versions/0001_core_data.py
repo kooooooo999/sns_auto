@@ -35,6 +35,11 @@ def upgrade() -> None:
         sa.Column("normalizer_version", sa.String(), nullable=False),
         sa.Column("normalized_content_hash", sa.String(), nullable=False),
         sa.Column("normalized_body_text", sa.Text(), nullable=False),
+        sa.UniqueConstraint(
+            "source_id",
+            "normalization_seq",
+            name="uq_normalized_document_source_revision",
+        ),
     )
     op.create_table(
         "source_chunk",
@@ -51,6 +56,11 @@ def upgrade() -> None:
         sa.Column("end_offset", sa.Integer(), nullable=False),
         sa.Column("page", sa.Integer(), nullable=True),
         sa.Column("locator", sa.Text(), nullable=True),
+    )
+    op.create_index(
+        "ix_source_chunk_document_order",
+        "source_chunk",
+        ["normalized_document_id", "start_offset", "chunk_id"],
     )
     op.create_table(
         "verified_fact",

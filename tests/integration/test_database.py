@@ -31,3 +31,35 @@ def test_initial_migration_creates_source_tables_from_any_cwd(tmp_path, monkeypa
         "source_chunk",
         "verified_fact",
     }.issubset(inspect(engine).get_table_names())
+
+
+def test_migration_enforces_revision_identity_and_indexes_chunk_lookup(tmp_path):
+    database_path = tmp_path / "indexed.db"
+    upgrade_database(database_path)
+    engine = create_engine_with_pragmas(f"sqlite:///{database_path}")
+    inspector = inspect(engine)
+
+    revision_constraints = {
+        tuple(constraint["column_names"])
+        for constraint in inspector.get_unique_constraints("normalized_document")
+    }
+    chunk_indexes = {
+        tuple(index["column_names"])
+        for index in inspector.get_indexes("source_chunk")
+    }
+
+    assert ("source_id", "normalization_seq") in revision_constraints
+    assert (
+        "normalized_document_id",
+        "start_offset",
+        "chunk_id",
+    ) in chunk_indexes
+    engine.dispose()
+
+
+def test_migration_accepts_a_percent_sign_in_database_path(tmp_path):
+    database_path = tmp_path / "100% policy" / "database.sqlite"
+
+    upgrade_database(database_path)
+
+    assert database_path.is_file()

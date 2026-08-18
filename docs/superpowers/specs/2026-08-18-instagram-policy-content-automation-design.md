@@ -204,7 +204,9 @@ raw_source_snapshot
 }
 ```
 
-시스템이 문장, 목록 항목, 표 행, 제목과 문단 블록, PDF 페이지 블록 단위로 결정론적으로 chunk를 만들고 불변 문서 버전에 묶인 안정적인 ID를 부여한다. 검색 단계는 관련 chunk를 좁힐 수 있지만, LLM은 제시된 `chunk_id`만 선택한다. quote, 문자 offset, 페이지, DOM locator와 해시는 시스템이 chunk 테이블에서 생성하며 LLM에게 인덱스 계산을 맡기지 않는다.
+시스템이 문장, 목록 항목, 표 행, 제목과 일반 문단 블록, PDF 페이지 블록 단위로 결정론적으로 chunk를 만들고 불변 문서 버전에 묶인 안정적인 ID를 부여한다. 제목 다음의 목록·표·다른 제목은 합치지 않으며, 정규화 뒤 의미 있는 chunk가 없으면 수집 실패로 차단한다.
+
+각 chunk의 숫자는 시스템이 `mention_id`, 정규화 값, `currency/months/age/percent/year/plain` 차원, quote와 offset을 가진 Number Mention으로 만든다. 검색 단계는 관련 chunk와 mention을 좁힐 수 있지만 LLM은 시스템이 제시한 `mention_id`만 선택한다. 문자 offset, 페이지, DOM locator와 해시는 시스템이 만들며 LLM에게 인덱스 계산을 맡기지 않는다.
 
 ### 6.3 Verified Fact
 
@@ -225,12 +227,12 @@ raw_source_snapshot
     "amount_per_month": {
       "value": 500000,
       "origin": "direct",
-      "evidence_chunk_ids": ["src_hash:v1:s0012"]
+      "evidence_mention_ids": ["src_hash:v1:s0012:n0001"]
     },
     "duration_months": {
       "value": 6,
       "origin": "direct",
-      "evidence_chunk_ids": ["src_hash:v1:t0004:r0002"]
+      "evidence_mention_ids": ["src_hash:v1:t0004:r0002:n0001"]
     },
     "amount_max": {
       "value": 3000000,
@@ -256,6 +258,7 @@ raw_source_snapshot
       "normalized_document_id": "ndoc_src_20260818_001_v1",
       "source_content_hash": "sha256:...",
       "normalizer_version": "ko-policy-normalizer-v1",
+      "mention_ids": ["src_hash:v1:s0012:n0001"],
       "chunk_ids": ["src_hash:v1:s0012"],
       "verified_at": "2026-08-18T10:00:00+09:00"
     },
@@ -265,6 +268,7 @@ raw_source_snapshot
       "normalized_document_id": "ndoc_src_20260818_001_v1",
       "source_content_hash": "sha256:...",
       "normalizer_version": "ko-policy-normalizer-v1",
+      "mention_ids": ["src_hash:v1:t0004:r0002:n0001"],
       "chunk_ids": ["src_hash:v1:t0004:r0002"],
       "verified_at": "2026-08-18T10:00:00+09:00"
     }
@@ -273,11 +277,11 @@ raw_source_snapshot
 }
 ```
 
-직접 추출 필드는 연결된 chunk에서 구조화된 숫자와 의미를 역검증해야 한다. 예를 들어 `500000`은 `50만`, `500,000`, `500000`처럼 동치인 표기를 허용한다. 공식 원문에 총액이 직접 적혀 있다면 `amount_max.origin`을 `direct`로 둘 수 있다.
+직접 추출 필드는 선택된 Number Mention의 값과 단위 차원을 역검증해야 한다. 예를 들어 `500000`은 `50만 원`, `500,000원`, `500000원`처럼 동치인 통화 표기를 허용하지만 연도 `2026년`을 기간 개월 수나 금액의 근거로 사용할 수 없다. 월액처럼 같은 통화 차원 안에서도 역할이 갈리는 필드는 mention 주변의 `월/매월` 문맥까지 확인한다. 공식 원문에 총액이 직접 적혀 있다면 별도의 총액 필드 규칙을 등록한 뒤 `amount_max.origin`을 `direct`로 둘 수 있다.
 
 파생 필드는 임의 수식 문자열을 실행하지 않는다. 모든 입력 필드가 각각 `verified`이고 `formula_id`가 시스템 화이트리스트에 있으며 시스템 재계산 결과가 저장된 값과 같을 때만 검증된다. `MONTHLY_AMOUNT_X_MONTHS_V1`처럼 버전이 붙은 공식 계산식만 허용한다. 분기, 상한, 자격별 차등처럼 결과가 단일하게 결정되지 않으면 총액을 파생하지 않는다. 핵심 값이 없을 때는 임의 보완하지 않고 `null` 또는 `unknown`을 사용한다.
 
-evidence는 특정 `normalized_document_id`와 `chunk_ids`에 고정한다. 이후 정규화기 버전이 바뀌어도 과거 근거는 그 불변 문서에서 재현할 수 있다. 사람이 보는 quote와 offset은 저장하거나 화면에 표시할 수 있지만 시스템 파생값이며 근거의 식별자는 chunk ID다.
+evidence는 특정 `normalized_document_id`, `chunk_ids`, `mention_ids`에 고정한다. 이후 정규화기 버전이 바뀌어도 과거 근거는 그 불변 문서와 당시 normalizer 버전에서 재현할 수 있다. 사람이 보는 quote와 offset은 시스템 파생값이며 LLM이 직접 작성하지 않는다.
 
 ### 6.4 Content Brief
 
@@ -321,7 +325,7 @@ evidence는 특정 `normalized_document_id`와 `chunk_ids`에 고정한다. 이�
 - 종료된 정책은 후보에서 제외하되 분석과 중복 방지를 위해 기록은 보존한다.
 - 접근 실패, 동적 페이지, PDF, 첨부파일 등 추출 실패 유형을 구분해 기록한다.
 - evidence가 가리키는 chunk가 지정된 불변 `normalized_document`에 존재하고, 시스템 생성 quote가 해당 chunk text 및 정규화 본문의 substring인지 검사한다.
-- 직접 추출된 금액·날짜·연령·소득 숫자는 한국어 단위와 쉼표를 정규화한 뒤 연결된 chunk에서 역검증한다.
+- 직접 추출된 금액·기간·연령·비율 숫자는 한국어 단위와 올바른 쉼표 그룹을 정규화한 뒤 선택된 mention의 값·차원·필드 문맥으로 역검증한다.
 - 파생 필드는 검증된 입력, 화이트리스트 `formula_id`, 시스템 재계산 결과를 검사한다.
 - chunk 존재 검사, 직접값 역검증 또는 파생값 계산 검증이 실패하면 Verified Fact 승격과 콘텐츠 제작을 차단한다.
 - 공공누리 유형과 출처 페이지의 저작권 조건을 수집 시점에 저장한다.

@@ -6,23 +6,15 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from policy_pipeline.domain.source import SourceChunk
-from policy_pipeline.normalization.korean_numbers import (
-    UnsupportedNumberFormat,
-    numeric_values,
+from policy_pipeline.domain.direct_evidence import (
+    DirectEvidenceMismatch,
+    FactVerificationError,
+    MissingEvidenceChunk,
+    MissingEvidenceMention,
+    UnsupportedDirectField,
+    verify_direct_evidence,
 )
-
-
-class FactVerificationError(ValueError):
-    """A fact draft cannot be promoted to verified state."""
-
-
-class DirectEvidenceMismatch(FactVerificationError):
-    pass
-
-
-class MissingEvidenceChunk(FactVerificationError):
-    pass
+from policy_pipeline.domain.source import SourceChunk
 
 
 class UnknownFormula(FactVerificationError):
@@ -42,7 +34,7 @@ class DirectFactValue(BaseModel):
 
     origin: Literal["direct"] = "direct"
     value: int
-    evidence_chunk_ids: tuple[str, ...] = Field(min_length=1)
+    evidence_mention_ids: tuple[str, ...] = Field(min_length=1)
 
 
 class DerivedFactValue(BaseModel):
@@ -74,6 +66,7 @@ class EvidenceRef(BaseModel):
 
     field: str
     normalized_document_id: str
+    mention_ids: tuple[str, ...]
     chunk_ids: tuple[str, ...]
     quotes: tuple[str, ...]
     offsets: tuple[tuple[int, int], ...]
@@ -113,7 +106,6 @@ FORMULAS = {
     )
 }
 
-
 class FactVerifier:
     """Promote a draft only when every value has reproducible evidence."""
 
@@ -128,11 +120,17 @@ class FactVerifier:
         ordered_values = sorted(draft.values.items())
         for field, fact_value in ordered_values:
             if isinstance(fact_value, DirectFactValue):
-                selected = self._verify_direct(draft, field, fact_value, chunks)
+                selected = verify_direct_evidence(
+                    draft.normalized_document_id,
+                    field,
+                    fact_value.value,
+                    fact_value.evidence_mention_ids,
+                    chunks,
+                )
                 normalized_value = fact_value.model_copy(
                     update={
-                        "evidence_chunk_ids": tuple(
-                            chunk.chunk_id for chunk in selected
+                        "evidence_mention_ids": tuple(
+                            mention.mention_id for mention, _ in selected
                         )
                     }
                 )
@@ -141,11 +139,12 @@ class FactVerifier:
                     EvidenceRef(
                         field=field,
                         normalized_document_id=draft.normalized_document_id,
-                        chunk_ids=normalized_value.evidence_chunk_ids,
-                        quotes=tuple(chunk.text for chunk in selected),
+                        mention_ids=normalized_value.evidence_mention_ids,
+                        chunk_ids=tuple(chunk.chunk_id for _, chunk in selected),
+                        quotes=tuple(chunk.text for _, chunk in selected),
                         offsets=tuple(
-                            (chunk.start_offset, chunk.end_offset)
-                            for chunk in selected
+                            (mention.start_offset, mention.end_offset)
+                            for mention, _ in selected
                         ),
                     )
                 )
@@ -161,33 +160,6 @@ class FactVerifier:
             policy_name=draft.policy_name,
             values=verified_values,
             evidence=tuple(evidence),
-        )
-
-    @staticmethod
-    def _verify_direct(
-        draft: FactDraft,
-        field: str,
-        fact_value: DirectFactValue,
-        chunks: Mapping[str, SourceChunk],
-    ) -> tuple[SourceChunk, ...]:
-        selected: list[SourceChunk] = []
-        represented_values: set[int] = set()
-        for chunk_id in fact_value.evidence_chunk_ids:
-            chunk = chunks.get(chunk_id)
-            if chunk is None or chunk.normalized_document_id != draft.normalized_document_id:
-                raise MissingEvidenceChunk(f"{field}: missing evidence chunk {chunk_id}")
-            selected.append(chunk)
-            try:
-                represented_values.update(numeric_values(chunk.text))
-            except UnsupportedNumberFormat as error:
-                raise DirectEvidenceMismatch(f"{field}: {error}") from error
-
-        if fact_value.value not in represented_values:
-            raise DirectEvidenceMismatch(
-                f"{field}: {fact_value.value} is absent from selected evidence"
-            )
-        return tuple(
-            sorted(selected, key=lambda chunk: (chunk.start_offset, chunk.chunk_id))
         )
 
     @staticmethod

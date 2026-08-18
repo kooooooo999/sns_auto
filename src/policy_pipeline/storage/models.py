@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import ForeignKey, Integer, String, Text
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -22,6 +22,13 @@ class SourceRecordRow(Base):
 
 class NormalizedDocumentRow(Base):
     __tablename__ = "normalized_document"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_id",
+            "normalization_seq",
+            name="uq_normalized_document_source_revision",
+        ),
+    )
 
     normalized_document_id: Mapped[str] = mapped_column(String, primary_key=True)
     source_id: Mapped[str] = mapped_column(ForeignKey("source_record.source_id"))
@@ -34,6 +41,14 @@ class NormalizedDocumentRow(Base):
 
 class SourceChunkRow(Base):
     __tablename__ = "source_chunk"
+    __table_args__ = (
+        Index(
+            "ix_source_chunk_document_order",
+            "normalized_document_id",
+            "start_offset",
+            "chunk_id",
+        ),
+    )
 
     chunk_id: Mapped[str] = mapped_column(String, primary_key=True)
     normalized_document_id: Mapped[str] = mapped_column(

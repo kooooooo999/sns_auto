@@ -48,11 +48,11 @@ def test_ingest_verify_and_read_fact(db_session):
         values={
             "benefit.amount_per_month": DirectFactValue(
                 value=500_000,
-                evidence_chunk_ids=(ingested.chunk_ids[0],),
+                evidence_mention_ids=(f"{ingested.chunk_ids[0]}:n0001",),
             ),
             "benefit.duration_months": DirectFactValue(
                 value=6,
-                evidence_chunk_ids=(ingested.chunk_ids[1],),
+                evidence_mention_ids=(f"{ingested.chunk_ids[1]}:n0001",),
             ),
             "benefit.amount_max": DerivedFactValue(
                 value=3_000_000,
