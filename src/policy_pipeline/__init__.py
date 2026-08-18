@@ -1,2 +1,1 @@
 """Policy content data pipeline."""
-

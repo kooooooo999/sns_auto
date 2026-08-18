@@ -1,0 +1,59 @@
+"""Create immutable source, normalized document, and chunk tables."""
+
+from alembic import op
+import sqlalchemy as sa
+
+
+revision = "0001_core_data"
+down_revision = None
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.create_table(
+        "source_record",
+        sa.Column("source_id", sa.String(), primary_key=True),
+        sa.Column("url", sa.Text(), nullable=False),
+        sa.Column("publisher", sa.Text(), nullable=False),
+        sa.Column("source_type", sa.String(), nullable=False),
+        sa.Column("body_text", sa.Text(), nullable=False),
+        sa.Column("content_hash", sa.String(), nullable=False),
+        sa.Column("collected_at", sa.String(), nullable=False),
+    )
+    op.create_table(
+        "normalized_document",
+        sa.Column("normalized_document_id", sa.String(), primary_key=True),
+        sa.Column(
+            "source_id",
+            sa.String(),
+            sa.ForeignKey("source_record.source_id"),
+            nullable=False,
+        ),
+        sa.Column("source_content_hash", sa.String(), nullable=False),
+        sa.Column("normalizer_version", sa.String(), nullable=False),
+        sa.Column("normalized_content_hash", sa.String(), nullable=False),
+        sa.Column("normalized_body_text", sa.Text(), nullable=False),
+    )
+    op.create_table(
+        "source_chunk",
+        sa.Column("chunk_id", sa.String(), primary_key=True),
+        sa.Column(
+            "normalized_document_id",
+            sa.String(),
+            sa.ForeignKey("normalized_document.normalized_document_id"),
+            nullable=False,
+        ),
+        sa.Column("kind", sa.String(), nullable=False),
+        sa.Column("text", sa.Text(), nullable=False),
+        sa.Column("start_offset", sa.Integer(), nullable=False),
+        sa.Column("end_offset", sa.Integer(), nullable=False),
+        sa.Column("page", sa.Integer(), nullable=True),
+        sa.Column("locator", sa.Text(), nullable=True),
+    )
+
+
+def downgrade() -> None:
+    op.drop_table("source_chunk")
+    op.drop_table("normalized_document")
+    op.drop_table("source_record")

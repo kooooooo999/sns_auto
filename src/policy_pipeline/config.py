@@ -7,4 +7,3 @@ class Settings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     database_url: str
-
