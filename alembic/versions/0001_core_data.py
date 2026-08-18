@@ -51,9 +51,24 @@ def upgrade() -> None:
         sa.Column("page", sa.Integer(), nullable=True),
         sa.Column("locator", sa.Text(), nullable=True),
     )
+    op.create_table(
+        "verified_fact",
+        sa.Column("fact_id", sa.String(), primary_key=True),
+        sa.Column(
+            "normalized_document_id",
+            sa.String(),
+            sa.ForeignKey("normalized_document.normalized_document_id"),
+            nullable=False,
+        ),
+        sa.Column("policy_name", sa.Text(), nullable=False),
+        sa.Column("verification_status", sa.String(), nullable=False),
+        sa.Column("canonical_json", sa.Text(), nullable=False),
+        sa.Column("content_hash", sa.String(), nullable=False),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("verified_fact")
     op.drop_table("source_chunk")
     op.drop_table("normalized_document")
     op.drop_table("source_record")

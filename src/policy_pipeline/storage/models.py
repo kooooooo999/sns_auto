@@ -44,3 +44,16 @@ class SourceChunkRow(Base):
     end_offset: Mapped[int] = mapped_column(Integer)
     page: Mapped[int | None] = mapped_column(Integer, nullable=True)
     locator: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class VerifiedFactRow(Base):
+    __tablename__ = "verified_fact"
+
+    fact_id: Mapped[str] = mapped_column(String, primary_key=True)
+    normalized_document_id: Mapped[str] = mapped_column(
+        ForeignKey("normalized_document.normalized_document_id")
+    )
+    policy_name: Mapped[str] = mapped_column(Text)
+    verification_status: Mapped[str] = mapped_column(String)
+    canonical_json: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String)

@@ -29,4 +29,5 @@ def test_initial_migration_creates_source_tables(tmp_path):
         "source_record",
         "normalized_document",
         "source_chunk",
+        "verified_fact",
     }.issubset(inspect(engine).get_table_names())
