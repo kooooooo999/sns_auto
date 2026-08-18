@@ -46,6 +46,18 @@ class SourceReader:
             normalized_body_text=row.normalized_body_text,
         )
 
+    def get_latest_document(self, source_id: str) -> NormalizedDocument | None:
+        statement = (
+            select(NormalizedDocumentRow)
+            .where(NormalizedDocumentRow.source_id == source_id)
+            .order_by(NormalizedDocumentRow.normalized_document_id.desc())
+            .limit(1)
+        )
+        row = self._session.scalars(statement).one_or_none()
+        if row is None:
+            return None
+        return self.get_document(row.normalized_document_id)
+
     def list_chunks(self, normalized_document_id: str) -> list[SourceChunk]:
         statement = (
             select(SourceChunkRow)

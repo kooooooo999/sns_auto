@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from policy_pipeline.domain.source import (
@@ -52,6 +53,29 @@ class SourceWriter:
         document: NormalizedDocument,
         chunks: Sequence[SourceChunk],
     ) -> None:
+        existing = self._session.get(
+            NormalizedDocumentRow,
+            document.normalized_document_id,
+        )
+        if existing is not None:
+            existing_chunks = self._session.scalars(
+                select(SourceChunkRow)
+                .where(
+                    SourceChunkRow.normalized_document_id
+                    == document.normalized_document_id
+                )
+                .order_by(SourceChunkRow.start_offset, SourceChunkRow.chunk_id)
+            ).all()
+            if _same_document(existing, document) and _same_chunks(
+                existing_chunks,
+                chunks,
+            ):
+                return
+            raise ImmutableRecordConflict(
+                "normalized_document_id "
+                f"{document.normalized_document_id!r} already has different content"
+            )
+
         self._session.add(
             NormalizedDocumentRow(
                 normalized_document_id=document.normalized_document_id,
@@ -86,4 +110,36 @@ def _same_snapshot(row: SourceRecordRow, snapshot: SourceSnapshot) -> bool:
         and row.body_text == snapshot.body_text
         and row.content_hash == snapshot.content_hash
         and row.collected_at == snapshot.collected_at.isoformat()
+    )
+
+
+def _same_document(
+    row: NormalizedDocumentRow,
+    document: NormalizedDocument,
+) -> bool:
+    return (
+        row.source_id == document.source_id
+        and row.source_content_hash == document.source_content_hash
+        and row.normalizer_version == document.normalizer_version
+        and row.normalized_content_hash == document.normalized_content_hash
+        and row.normalized_body_text == document.normalized_body_text
+    )
+
+
+def _same_chunks(
+    rows: Sequence[SourceChunkRow],
+    chunks: Sequence[SourceChunk],
+) -> bool:
+    expected = sorted(chunks, key=lambda item: (item.start_offset, item.chunk_id))
+    if len(rows) != len(expected):
+        return False
+    return all(
+        row.chunk_id == chunk.chunk_id
+        and row.kind == chunk.kind
+        and row.text == chunk.text
+        and row.start_offset == chunk.start_offset
+        and row.end_offset == chunk.end_offset
+        and row.page == chunk.page
+        and row.locator == chunk.locator
+        for row, chunk in zip(rows, expected, strict=True)
     )

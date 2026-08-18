@@ -3,6 +3,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from policy_pipeline.application.commands.ingest_source import (
+    IngestSource,
+    IngestSourceHandler,
+)
+from policy_pipeline.application.queries.get_source import GetSourceHandler
 from policy_pipeline.domain.source import (
     ImmutableRecordConflict,
     NormalizedDocument,
@@ -11,6 +16,7 @@ from policy_pipeline.domain.source import (
 )
 from policy_pipeline.storage.source_reader import SourceReader
 from policy_pipeline.storage.source_writer import SourceWriter
+from policy_pipeline.normalization.chunker import PolicyChunker
 
 
 SEOUL = ZoneInfo("Asia/Seoul")
@@ -74,3 +80,47 @@ def test_reusing_source_id_with_different_content_is_rejected(db_session):
 
     with pytest.raises(ImmutableRecordConflict):
         writer.insert_snapshot(changed)
+
+
+def test_ingest_command_writes_and_query_returns_a_read_model(db_session):
+    snapshot = SourceSnapshot(
+        source_id="src_command_001",
+        url="https://example.go.kr/policy/command",
+        publisher="기관명",
+        source_type="official",
+        body_text="지원금은 월 50만 원이다.",
+        content_hash="sha256:command001",
+        collected_at=datetime(2026, 8, 18, 9, 0, tzinfo=SEOUL),
+    )
+    command_handler = IngestSourceHandler(SourceWriter(db_session), PolicyChunker())
+    query_handler = GetSourceHandler(SourceReader(db_session))
+
+    result = command_handler.handle(IngestSource(snapshot=snapshot))
+    db_session.commit()
+    view = query_handler.handle(result.source_id)
+
+    assert view is not None
+    assert view.normalized_document_id == result.normalized_document_id
+    assert tuple(chunk.chunk_id for chunk in view.chunks) == result.chunk_ids
+
+
+def test_retrying_the_same_ingest_command_is_idempotent(db_session):
+    snapshot = SourceSnapshot(
+        source_id="src_retry_001",
+        url="https://example.go.kr/policy/retry",
+        publisher="기관명",
+        source_type="official",
+        body_text="지원금은 월 50만 원이다.",
+        content_hash="sha256:retry001",
+        collected_at=datetime(2026, 8, 18, 9, 0, tzinfo=SEOUL),
+    )
+    handler = IngestSourceHandler(SourceWriter(db_session), PolicyChunker())
+    command = IngestSource(snapshot=snapshot)
+
+    first = handler.handle(command)
+    db_session.commit()
+    second = handler.handle(command)
+    db_session.commit()
+
+    assert second == first
+    assert len(SourceReader(db_session).list_chunks(first.normalized_document_id)) == 1
