@@ -124,3 +124,35 @@ def test_retrying_the_same_ingest_command_is_idempotent(db_session):
 
     assert second == first
     assert len(SourceReader(db_session).list_chunks(first.normalized_document_id)) == 1
+
+
+def test_latest_document_uses_insert_revision_instead_of_lexical_id(db_session):
+    snapshot = SourceSnapshot(
+        source_id="src_revision_001",
+        url="https://example.go.kr/policy/revision",
+        publisher="기관명",
+        source_type="official",
+        body_text="본문",
+        content_hash="sha256:revision001",
+        collected_at=datetime(2026, 8, 18, 9, 0, tzinfo=SEOUL),
+    )
+    writer = SourceWriter(db_session)
+    writer.insert_snapshot(snapshot)
+    for version in ("v2", "v10"):
+        writer.insert_document(
+            NormalizedDocument(
+                normalized_document_id=f"ndoc_src_revision_001_{version}",
+                source_id=snapshot.source_id,
+                source_content_hash=snapshot.content_hash,
+                normalizer_version=version,
+                normalized_content_hash=f"sha256:{version}",
+                normalized_body_text=version,
+            ),
+            [],
+        )
+    db_session.commit()
+
+    latest = SourceReader(db_session).get_latest_document(snapshot.source_id)
+
+    assert latest is not None
+    assert latest.normalizer_version == "v10"

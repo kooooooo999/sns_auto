@@ -1,8 +1,7 @@
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import inspect
 
 from policy_pipeline.db import create_engine_with_pragmas
+from policy_pipeline.migrations import upgrade_database
 
 
 def test_sqlite_connections_enable_wal_and_foreign_keys(tmp_path):
@@ -17,12 +16,13 @@ def test_sqlite_connections_enable_wal_and_foreign_keys(tmp_path):
     assert foreign_keys == 1
 
 
-def test_initial_migration_creates_source_tables(tmp_path):
+def test_initial_migration_creates_source_tables_from_any_cwd(tmp_path, monkeypatch):
     database_path = tmp_path / "migrated.db"
-    config = Config("alembic.ini")
-    config.set_main_option("sqlalchemy.url", f"sqlite:///{database_path}")
+    unrelated_cwd = tmp_path / "unrelated"
+    unrelated_cwd.mkdir()
+    monkeypatch.chdir(unrelated_cwd)
 
-    command.upgrade(config, "head")
+    upgrade_database(database_path)
 
     engine = create_engine_with_pragmas(f"sqlite:///{database_path}")
     assert {

@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from policy_pipeline.domain.facts import (
     DerivedFactValue,
@@ -6,6 +7,7 @@ from policy_pipeline.domain.facts import (
     DirectFactValue,
     FactDraft,
     FactVerifier,
+    FormulaInputMismatch,
     UnknownFormula,
 )
 from policy_pipeline.domain.source import SourceChunk
@@ -93,3 +95,90 @@ def test_unknown_formula_is_rejected_without_execution():
 
     with pytest.raises(UnknownFormula):
         FactVerifier().verify(draft, matching_chunks())
+
+
+def test_verification_canonicalizes_draft_field_order():
+    first_draft = monthly_support_draft()
+    reversed_values = dict(reversed(tuple(first_draft.values.items())))
+    second_draft = first_draft.model_copy(update={"values": reversed_values})
+
+    first = FactVerifier().verify(first_draft, matching_chunks())
+    second = FactVerifier().verify(second_draft, matching_chunks())
+
+    assert first == second
+    assert [item.field for item in first.evidence] == [
+        "benefit.amount_per_month",
+        "benefit.duration_months",
+    ]
+
+
+def test_verification_canonicalizes_evidence_chunk_order():
+    first_chunk_id = "raw:v1:s0100"
+    second_chunk_id = "raw:v1:s0200"
+    chunks = {
+        first_chunk_id: make_chunk(first_chunk_id, "지원금 500000원", 0),
+        second_chunk_id: make_chunk(second_chunk_id, "월 50만 원", 30),
+    }
+    first_draft = FactDraft(
+        fact_id="fact_ordered_evidence",
+        normalized_document_id=DOCUMENT_ID,
+        policy_name="청년 지원",
+        values={
+            "benefit.amount": DirectFactValue(
+                value=500_000,
+                evidence_chunk_ids=(second_chunk_id, first_chunk_id),
+            )
+        },
+    )
+    second_draft = first_draft.model_copy(
+        update={
+            "values": {
+                "benefit.amount": DirectFactValue(
+                    value=500_000,
+                    evidence_chunk_ids=(first_chunk_id, second_chunk_id),
+                )
+            }
+        }
+    )
+
+    first = FactVerifier().verify(first_draft, chunks)
+    second = FactVerifier().verify(second_draft, chunks)
+
+    assert first == second
+
+
+def test_empty_fact_draft_is_rejected():
+    with pytest.raises(ValidationError):
+        FactDraft(
+            fact_id="fact_empty",
+            normalized_document_id=DOCUMENT_ID,
+            policy_name="빈 정책",
+            values={},
+        )
+
+
+def test_derived_value_cannot_be_used_as_formula_input():
+    outer = DerivedFactValue(
+        value=3_000_000,
+        formula_id="MONTHLY_AMOUNT_X_MONTHS_V1",
+        inputs=("benefit.amount_per_month", "benefit.duration_months"),
+    )
+    inner = DerivedFactValue(
+        value=500_000,
+        formula_id="MONTHLY_AMOUNT_X_MONTHS_V1",
+        inputs=("benefit.amount_per_month", "benefit.duration_months"),
+    )
+    duration = DirectFactValue(
+        value=6,
+        evidence_chunk_ids=(DURATION_CHUNK_ID,),
+    )
+
+    with pytest.raises(FormulaInputMismatch):
+        FactVerifier._verify_derived(
+            "benefit.amount_max",
+            outer,
+            {
+                "benefit.amount_per_month": inner,
+                "benefit.duration_months": duration,
+            },
+        )

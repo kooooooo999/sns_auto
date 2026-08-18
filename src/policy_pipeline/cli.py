@@ -7,8 +7,6 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 import typer
-from alembic import command as alembic_command
-from alembic.config import Config
 
 from policy_pipeline.application.commands.ingest_source import (
     IngestSource,
@@ -24,6 +22,7 @@ from policy_pipeline.domain.facts import (
     FactVerifier,
 )
 from policy_pipeline.domain.source import SourceSnapshot
+from policy_pipeline.migrations import upgrade_database
 from policy_pipeline.normalization.chunker import PolicyChunker
 from policy_pipeline.storage.fact_reader import FactReader
 from policy_pipeline.storage.fact_writer import FactWriter
@@ -40,7 +39,7 @@ SEOUL = ZoneInfo("Asia/Seoul")
 def init_db(database: DatabaseOption) -> None:
     """Create or upgrade the local SQLite schema."""
 
-    _upgrade_database(database)
+    upgrade_database(database)
     typer.echo(json.dumps({"database": str(database), "status": "ready"}))
 
 
@@ -48,7 +47,7 @@ def init_db(database: DatabaseOption) -> None:
 def demo(database: DatabaseOption) -> None:
     """Run one deterministic source-to-verified-fact example."""
 
-    _upgrade_database(database)
+    upgrade_database(database)
     engine = create_engine_with_pragmas(_database_url(database))
     session = session_factory(engine)()
     try:
@@ -86,14 +85,6 @@ def demo(database: DatabaseOption) -> None:
     finally:
         session.close()
         engine.dispose()
-
-
-def _upgrade_database(database: Path) -> None:
-    database.parent.mkdir(parents=True, exist_ok=True)
-    config_path = Path(__file__).resolve().parents[2] / "alembic.ini"
-    config = Config(str(config_path))
-    config.set_main_option("sqlalchemy.url", _database_url(database))
-    alembic_command.upgrade(config, "head")
 
 
 def _database_url(database: Path) -> str:

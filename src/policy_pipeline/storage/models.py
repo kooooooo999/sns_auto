@@ -25,6 +25,7 @@ class NormalizedDocumentRow(Base):
 
     normalized_document_id: Mapped[str] = mapped_column(String, primary_key=True)
     source_id: Mapped[str] = mapped_column(ForeignKey("source_record.source_id"))
+    normalization_seq: Mapped[int] = mapped_column(Integer)
     source_content_hash: Mapped[str] = mapped_column(String)
     normalizer_version: Mapped[str] = mapped_column(String)
     normalized_content_hash: Mapped[str] = mapped_column(String)

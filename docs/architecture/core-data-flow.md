@@ -42,7 +42,7 @@ LLM이나 외부 호출자는 `chunk_id`만 고를 수 있다. quote와 문자 o
 1. `SourceSnapshot`을 받는다.
 2. `PolicyChunker`가 NFC 정규화, 줄바꿈 통일, 공백 정리를 수행한다.
 3. 목록, 표 행, 제목+문단, PDF 페이지, 일반 문장을 구분한다.
-4. 원문 hash, normalizer 버전, chunk 종류와 순서로 안정적인 `chunk_id`를 만든다.
+4. `source_id`와 전체 normalizer 식별자로 문서 ID를 만들고, 그 문서 ID·chunk 종류·표시 순서로 전역에서 충돌하지 않는 `chunk_id`를 만든다.
 5. 시스템이 최종 정규화 본문에서 `start_offset`과 `end_offset`을 계산한다.
 6. `SourceWriter`가 snapshot, document, chunk를 같은 트랜잭션에 저장한다.
 
@@ -58,6 +58,8 @@ LLM이나 외부 호출자는 `chunk_id`만 고를 수 있다. quote와 문자 o
 6. `FactWriter`가 canonical JSON을 append-only 방식으로 저장한다.
 
 현재 숫자 정규화기는 쉼표 숫자와 `만`, `억` 단위를 지원한다. 규칙에 없는 복합 표기는 추측하지 않고 `UnsupportedNumberFormat`으로 중단한다.
+
+파생값을 다른 파생값의 입력으로 사용하는 연쇄 수식은 아직 지원하지 않는다. 입력 의존성 위상 정렬을 구현하기 전까지는 `FormulaInputMismatch`로 명시적으로 차단하므로, 필드 삽입 순서에 따라 검증 결과가 달라지지 않는다.
 
 ## 3. 읽기 경로
 
@@ -77,7 +79,9 @@ Command 안에서 사실 검증을 위해 `SourceReader` 저장소 adapter를 �
 - `PRAGMA journal_mode=WAL`: 쓰기 중에도 로컬 읽기의 대기 시간을 줄인다.
 - `PRAGMA foreign_keys=ON`: document→source, chunk→document, fact→document 관계를 강제한다.
 - application handler는 자동 commit하지 않는다. composition root가 성공 시 commit하고 실패 시 rollback한다.
-- 배포 스키마는 `alembic/versions/0001_core_data.py`가 생성한다.
+- 배포 스키마는 package에 포함된 `src/policy_pipeline/migrations/versions/0001_core_data.py`가 생성한다.
+
+마이그레이션 설정과 revision은 Python package 안에 함께 배포된다. 따라서 editable 설치나 프로젝트 루트의 현재 작업 디렉터리에 의존하지 않고, 설치된 wheel의 `policy_pipeline.migrations.upgrade_database()`로 같은 스키마를 준비한다.
 
 현재 테이블은 `source_record`, `normalized_document`, `source_chunk`, `verified_fact`다.
 

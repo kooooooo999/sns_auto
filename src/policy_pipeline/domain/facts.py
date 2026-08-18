@@ -66,7 +66,7 @@ class FactDraft(BaseModel):
     fact_id: str
     normalized_document_id: str
     policy_name: str
-    values: dict[str, FactValue]
+    values: dict[str, FactValue] = Field(min_length=1)
 
 
 class EvidenceRef(BaseModel):
@@ -125,15 +125,23 @@ class FactVerifier:
         verified_values: dict[str, FactValue] = {}
         evidence: list[EvidenceRef] = []
 
-        for field, fact_value in draft.values.items():
+        ordered_values = sorted(draft.values.items())
+        for field, fact_value in ordered_values:
             if isinstance(fact_value, DirectFactValue):
                 selected = self._verify_direct(draft, field, fact_value, chunks)
-                verified_values[field] = fact_value
+                normalized_value = fact_value.model_copy(
+                    update={
+                        "evidence_chunk_ids": tuple(
+                            chunk.chunk_id for chunk in selected
+                        )
+                    }
+                )
+                verified_values[field] = normalized_value
                 evidence.append(
                     EvidenceRef(
                         field=field,
                         normalized_document_id=draft.normalized_document_id,
-                        chunk_ids=fact_value.evidence_chunk_ids,
+                        chunk_ids=normalized_value.evidence_chunk_ids,
                         quotes=tuple(chunk.text for chunk in selected),
                         offsets=tuple(
                             (chunk.start_offset, chunk.end_offset)
@@ -142,7 +150,7 @@ class FactVerifier:
                     )
                 )
 
-        for field, fact_value in draft.values.items():
+        for field, fact_value in ordered_values:
             if isinstance(fact_value, DerivedFactValue):
                 self._verify_derived(field, fact_value, verified_values)
                 verified_values[field] = fact_value
@@ -178,7 +186,9 @@ class FactVerifier:
             raise DirectEvidenceMismatch(
                 f"{field}: {fact_value.value} is absent from selected evidence"
             )
-        return tuple(selected)
+        return tuple(
+            sorted(selected, key=lambda chunk: (chunk.start_offset, chunk.chunk_id))
+        )
 
     @staticmethod
     def _verify_derived(
@@ -197,6 +207,10 @@ class FactVerifier:
             input_value = verified_values.get(input_name)
             if input_value is None:
                 raise FormulaInputMismatch(f"{field}: unverified input {input_name}")
+            if not isinstance(input_value, DirectFactValue):
+                raise FormulaInputMismatch(
+                    f"{field}: derived inputs require dependency resolution"
+                )
             inputs[input_name] = input_value.value
 
         calculated = formula.calculate(inputs)

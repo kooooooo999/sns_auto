@@ -1,4 +1,4 @@
-"""Create immutable source, normalized document, and chunk tables."""
+"""Create immutable source, normalized document, chunk, and fact tables."""
 
 from alembic import op
 import sqlalchemy as sa
@@ -30,6 +30,7 @@ def upgrade() -> None:
             sa.ForeignKey("source_record.source_id"),
             nullable=False,
         ),
+        sa.Column("normalization_seq", sa.Integer(), nullable=False),
         sa.Column("source_content_hash", sa.String(), nullable=False),
         sa.Column("normalizer_version", sa.String(), nullable=False),
         sa.Column("normalized_content_hash", sa.String(), nullable=False),

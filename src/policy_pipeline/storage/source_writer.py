@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from policy_pipeline.domain.source import (
@@ -80,6 +80,7 @@ class SourceWriter:
             NormalizedDocumentRow(
                 normalized_document_id=document.normalized_document_id,
                 source_id=document.source_id,
+                normalization_seq=self._next_normalization_seq(document.source_id),
                 source_content_hash=document.source_content_hash,
                 normalizer_version=document.normalizer_version,
                 normalized_content_hash=document.normalized_content_hash,
@@ -100,6 +101,14 @@ class SourceWriter:
             )
             for chunk in chunks
         )
+
+    def _next_normalization_seq(self, source_id: str) -> int:
+        current = self._session.scalar(
+            select(func.max(NormalizedDocumentRow.normalization_seq)).where(
+                NormalizedDocumentRow.source_id == source_id
+            )
+        )
+        return (current or 0) + 1
 
 
 def _same_snapshot(row: SourceRecordRow, snapshot: SourceSnapshot) -> bool:

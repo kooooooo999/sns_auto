@@ -50,7 +50,7 @@ class SourceReader:
         statement = (
             select(NormalizedDocumentRow)
             .where(NormalizedDocumentRow.source_id == source_id)
-            .order_by(NormalizedDocumentRow.normalized_document_id.desc())
+            .order_by(NormalizedDocumentRow.normalization_seq.desc())
             .limit(1)
         )
         row = self._session.scalars(statement).one_or_none()
