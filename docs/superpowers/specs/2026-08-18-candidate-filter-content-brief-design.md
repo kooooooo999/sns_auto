@@ -2,7 +2,7 @@
 
 ## 1. 목적
 
-검증된 정책 사실 중 20~30대가 실제로 행동할 수 있는 후보를 규칙으로 좁히고, 사람이 최대 5개 중 하나를 선택한 뒤 사실·출처에 고정된 Content Brief 초안을 만든다.
+검증된 정책 사실 중 20~30대가 실제로 행동할 수 있는 후보를 규칙으로 좁히고, 사람이 최대 5개 중 하나를 선택한다. 선택된 후보는 별도의 Planning Harness를 거쳐 사실·출처와 기획 의도가 고정된 Content Brief가 된다.
 
 이 단계는 조회수 예측이나 LLM 점수를 사용하지 않는다. 필터 결과, 탈락 사유, 사람의 선택, Brief 생성 결과를 SQLite에 감사 가능하게 남긴다. DB 트랜잭션 자체가 실패한 기술 오류는 별도의 JSONL 실행 로그에 남긴다.
 
@@ -14,7 +14,7 @@
 - 시스템 생성 Date Mention과 연령 Number Mention
 - 하드 필터, exact fingerprint 중복 제거, 최대 5개 추천
 - CLI 기반 사람 선택·제외
-- 사실과 출처에 고정된 `needs_editorial` Content Brief v1
+- Planning Harness로 넘길 불변 Candidate Decision
 - 성공한 Command와 정상적인 필터·결정 결과의 DB 감사 로그
 - rollback과 예상하지 못한 예외의 JSONL 기술 로그
 - 읽기와 쓰기의 application 모듈 분리
@@ -23,7 +23,7 @@
 
 - 정책 수집기와 외부 사이트 연동
 - 퍼지 중복 탐지와 성과 기반 점수
-- LLM 호출, Hook 작성, 카드 문안 생성
+- Planning Harness 내부 동작, LLM 호출, Hook 작성, 카드 문안 생성
 - Content Brief 편집 revision 생성
 - Canva, Instagram Publisher, Story, Reels
 - 웹 UI와 멀티프로세스 동시 writer
@@ -54,9 +54,15 @@ CandidateDecision ★
   └─ excluded + reason
           │
           ▼
+PlanningRun
+  └─ 선택된 PlanningProposal
+          │
+          ▼
 ContentBrief revision 1
   └─ needs_editorial
 ```
+
+`CandidateDecision → PlanningRun → PlanningProposal → ContentBrief` 구간의 상세 계약은 [Planning Harness 설계](./2026-08-18-planning-harness-design.md)를 따른다.
 
 모든 쓰기 Command는 상태 row와 `audit_event`를 같은 SQLite 트랜잭션에 추가한다. Query는 상태나 감사 로그를 변경하지 않는다.
 
@@ -221,51 +227,21 @@ Candidate Decision은 `selected | excluded`다.
 
 단일 writer라는 MVP 운영 규칙과 함께 application 검사를 수행하며, SQLite partial UNIQUE index로 run당 selected 하나를 추가 방어한다.
 
-## 7. Content Brief v1
+## 7. Planning Harness 인계 계약
 
-Brief는 `selected` 결정에 대해서만 만들 수 있다. 최초 revision은 다음 구조다.
+Planning Run은 `selected` Candidate Decision에서만 만들 수 있다. 인계 시 다음 값을 고정한다.
 
-```json
-{
-  "brief_id": "brief_4f20a1",
-  "brief_revision_id": "brief_4f20a1:v1",
-  "version": 1,
-  "decision_id": "decision_90ab12",
-  "fact_id": "fact_20260818_001",
-  "fact_content_hash": "sha256:4a930f",
-  "status": "needs_editorial",
-  "audience": "만 20~34세 중 정책 조건을 만족하는 사람",
-  "angle": null,
-  "hook_candidates": [],
-  "must_include": [
-    "지원 금액과 지급 단위",
-    "연령과 추가 대상 조건",
-    "신청 마감일",
-    "공식 출처 경로"
-  ],
-  "prohibited_claims": [
-    "누구나 받을 수 있다는 표현",
-    "조건을 생략한 최대 금액 표현",
-    "지급이 확정됐다는 표현"
-  ],
-  "source_display": {
-    "publisher": "기관명",
-    "checked_at": "2026-08-18",
-    "url": "https://example.go.kr/policy"
-  }
-}
-```
+- `decision_id`, `candidate_id`, `fact_id`, `fact_content_hash`
+- Verified Fact 연령과 계정 대상 20~39세의 교집합
+- 지원 금액과 지급 단위, 추가 대상 조건, 신청 마감일
+- 공식 publisher, 확인 시각, source URL
+- 조건을 생략한 최대 금액이나 지급 확정 표현 같은 금지 주장
 
-- `audience`는 Verified Fact 연령과 계정 대상 20~39세의 교집합으로 만든다.
-- `must_include`, `prohibited_claims`, `source_display`는 시스템이 채운다.
-- `angle`과 `hook_candidates`는 이번 단계에서 비워 둔다.
-- `fact_content_hash`가 Fact 바이트를 고정한다.
-- 같은 결정으로 다시 생성하면 같은 canonical bytes일 때 성공으로 취급한다.
-- Work/LLM 편집은 다음 단계에서 version 2 이상의 새 revision을 추가하며 v1을 수정하지 않는다.
+Candidate 단계는 angle, hook 또는 slide 구조를 만들지 않는다. Planning Harness가 1~3개의 기획안을 만들고 사람이 하나를 선택한 뒤에만 Content Brief revision 1을 만든다. 같은 Candidate Decision에서 재작업할 때는 기존 결정을 수정하지 않고 새로운 Planning Run을 만든다.
 
 ## 8. 저장 모델과 불변성
 
-새 테이블은 5개다.
+Candidate 단계의 새 테이블은 4개다. Planning Harness와 Content Brief 테이블은 별도 설계에서 정의한다.
 
 ### `candidate_run`
 
@@ -292,14 +268,6 @@ Brief는 `selected` 결정에 대해서만 만들 수 있다. 최초 revision은
 - UNIQUE `candidate_id`
 - partial UNIQUE `run_id WHERE decision = 'selected'`
 
-### `content_brief`
-
-- `brief_revision_id` PK
-- `brief_id`, `version`, `previous_revision_id`, `decision_id`, `fact_id`
-- `status`, `canonical_json`, `content_hash`
-- UNIQUE `(brief_id, version)`
-- revision 1은 `previous_revision_id = null`
-
 ### `audit_event`
 
 - `event_id` PK
@@ -310,7 +278,7 @@ Brief는 `selected` 결정에 대해서만 만들 수 있다. 최초 revision은
 
 모든 JSON은 키 정렬, NFC 문자열, UTF-8로 canonicalize한다. 같은 ID와 같은 bytes의 재시도는 성공하고, 같은 ID에 다른 bytes가 들어오면 `ImmutableRecordConflict`로 차단한다. update와 delete 경로는 만들지 않는다.
 
-CLI는 실행 전에 UUID4 기반 `command_id`를 만들며 `--command-id`로 동일 ID를 다시 전달할 수 있다. `run_id`와 `decision_id`는 command ID에서, `candidate_id`는 `(run_id, fact_id)`에서, 최초 `brief_id`는 `decision_id`에서 결정론적으로 만든다. audit `event_id`는 `(command_id, sequence)`에서 만든다. 따라서 응답을 받지 못한 재시도도 같은 command ID를 사용하면 같은 identity로 복구된다.
+CLI는 실행 전에 UUID4 기반 `command_id`를 만들며 `--command-id`로 동일 ID를 다시 전달할 수 있다. `run_id`와 `decision_id`는 command ID에서, `candidate_id`는 `(run_id, fact_id)`에서 결정론적으로 만든다. audit `event_id`는 `(command_id, sequence)`에서 만든다. 따라서 응답을 받지 못한 재시도도 같은 command ID를 사용하면 같은 identity로 복구된다.
 
 ## 9. 감사 로그와 기술 로그
 
@@ -334,7 +302,6 @@ CLI는 실행 전에 UUID4 기반 `command_id`를 만들며 `--command-id`로 �
 - `candidate.evaluated`
 - `candidate.selected`
 - `candidate.excluded`
-- `brief.created`
 
 필터 탈락은 실패가 아니라 정상적인 `candidate.evaluated` 이벤트다. 이벤트 payload에는 원문 전체나 불필요한 개인정보를 넣지 않고 ID, reason code, hash만 넣는다.
 
@@ -353,8 +320,8 @@ DB transaction이 rollback되거나 예상하지 못한 예외가 발생하면 C
 }
 ```
 
-- 기본 경로는 `.local/logs/runtime.jsonl`이고 CLI option으로 변경할 수 있다.
-- `.local/`은 Git에서 제외한다.
+- 기본 경로는 `%LOCALAPPDATA%\PolicyPipeline\logs\runtime.jsonl`이고 CLI option으로 변경할 수 있다.
+- 사용자 단위 설정과 경로 우선순위는 Planning Harness 설계 4절을 공통 규칙으로 사용한다.
 - UTF-8 JSONL append 후 flush한다.
 - 기술 로그 실패가 원래 예외를 덮어쓰지 않으며 stderr에 보조 경고만 출력한다.
 - 성공한 상태 변경의 감사 원장은 DB이고 JSONL을 이중 원장으로 사용하지 않는다.
@@ -366,10 +333,8 @@ DB transaction이 rollback되거나 예상하지 못한 예외가 발생하면 C
 ```text
 application/commands/run_candidates.py
 application/commands/decide_candidate.py
-application/commands/create_brief.py
 
 application/queries/list_candidates.py
-application/queries/get_brief.py
 application/queries/list_audit_events.py
 ```
 
@@ -378,12 +343,11 @@ application/queries/list_audit_events.py
 CLI 명령은 다음과 같다.
 
 ```powershell
-policy-pipeline candidate-run --database .local/policy.db --actor human
-policy-pipeline candidate-list --database .local/policy.db --run-id run_6b8f31c0
-policy-pipeline candidate-decide --database .local/policy.db --candidate-id candidate_502a10 --decision selected --actor human
-policy-pipeline candidate-decide --database .local/policy.db --candidate-id candidate_502a10 --decision excluded --reason "계정 방향과 맞지 않음" --actor human
-policy-pipeline brief-create --database .local/policy.db --decision-id decision_90ab12 --actor system
-policy-pipeline audit-list --database .local/policy.db --entity-id candidate_502a10
+policy-pipeline candidate-run --actor human
+policy-pipeline candidate-list --run-id run_6b8f31c0
+policy-pipeline candidate-decide --candidate-id candidate_502a10 --decision selected --actor human
+policy-pipeline candidate-decide --candidate-id candidate_502a10 --decision excluded --reason "계정 방향과 맞지 않음" --actor human
+policy-pipeline audit-list --entity-id candidate_502a10
 ```
 
 CLI가 command ID와 현재 시각을 생성하되 domain/service에는 값으로 전달한다. 테스트는 고정 시각과 고정 ID를 사용한다.
@@ -395,7 +359,7 @@ CLI가 command ID와 현재 시각을 생성하되 domain/service에는 값으�
 - 탈락 후보 선택: `CandidateNotPassed`
 - 한 run의 두 번째 선택: `RunAlreadySelected`
 - 제외 사유 누락: `ExclusionReasonRequired`
-- selected가 아닌 결정로 Brief 생성: `BriefRequiresSelection`
+- selected가 아닌 결정으로 Planning Run 생성: `PlanningRequiresSelectedCandidate`
 - DB/파일/예상 밖 오류: rollback 후 JSONL 기술 로그
 
 하나의 Command에서 상태 row와 audit event 중 하나라도 저장되지 않으면 전체 DB transaction을 rollback한다.
@@ -415,12 +379,12 @@ CLI가 command ID와 현재 시각을 생성하되 domain/service에는 값으�
 - 추천 최대 5개와 마감일 정렬
 - run당 selected 하나, candidate당 decision 하나
 - 제외 사유 필수와 탈락 후보 선택 차단
-- selected 결정만 Brief 생성 가능
-- Brief의 Fact hash, source display, 시스템 필드 고정
+- selected 결정만 Planning Run으로 인계 가능
+- 인계 데이터의 Fact hash, source display, 금지 주장 고정
 - 상태 row와 audit event의 원자성
 - DB rollback 뒤 JSONL 기술 로그 보존
 - 같은 command 재시도 멱등성
 - 설치된 wheel에서 새 migration과 CLI import 동작
 - Query의 write 호출 금지와 production module 300줄 미만
 
-완료 시 전체 기존 테스트와 신규 테스트가 모두 통과하고, 새 SQLite DB에서 `candidate-run → candidate-list → candidate-decide → brief-create → audit-list` 수직 흐름을 실행할 수 있어야 한다.
+완료 시 전체 기존 테스트와 신규 테스트가 모두 통과하고, 새 SQLite DB에서 `candidate-run → candidate-list → candidate-decide → planning-create → audit-list` 수직 흐름을 실행할 수 있어야 한다. 이후 흐름은 Planning Harness 설계의 완료 기준을 따른다.
